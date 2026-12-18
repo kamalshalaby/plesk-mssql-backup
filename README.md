@@ -108,7 +108,7 @@ PleskBackup.exe --due          run only what is due (used by the schedule)
 - The app follows the Plesk pages, so a Plesk update can break it. Please open an issue if that happens.
 - English Plesk panels are the tested case. For other languages the app relies on the page layout, and stops with a clear message if it is not sure. If that happens, set the interface language of that Plesk account to English.
 - Accounts with two-factor sign-in are not supported.
-- Manual backups with Drive and FTP uploads have been used on real servers. The schedule, waking the PC, e-mail and the clean-up of old copies have so far been tested only against simulated servers.
+- Manual and scheduled backups, Drive and FTP uploads, and a restore have been done with real servers. Waking the PC, e-mail and the clean-up of old copies have so far been tested only against simulated servers.
 
 ## FAQ
 
