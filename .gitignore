@@ -1,0 +1,20 @@
+bin/
+obj/
+.vs/
+artifacts/
+*.user
+*.suo
+
+# never commit local data, secrets or backups
+# (no "data/" rule here: on Windows it would also hide the Data source folder)
+google_client_secret*
+google-token*/
+Backups/
+logs/
+config.json
+client_secret*.json
+*.db
+*.db-shm
+*.db-wal
+*.bak
+*.zip
