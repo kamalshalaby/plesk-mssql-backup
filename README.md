@@ -2,9 +2,9 @@
 
 **Scheduled SQL Server backups for Plesk shared hosting. No server admin access required.**
 
-A Windows desktop app that downloads **real SQL Server backups (`.bak`)** of your databases from **Plesk shared hosting**, on a schedule, for as many servers as you like.
+**The problem:** you want to schedule an MSSQL backup on Plesk shared hosting, but your database user has no `BACKUP DATABASE` permission and you cannot reach the server's disk. Plesk can export a native dump, but **Export Dump** is a manual job, one database at a time.
 
-On shared hosting you usually have no `BACKUP DATABASE` permission and no way to reach the server's disk. Plesk can export a native dump, but only by hand, one database at a time. This app does those clicks for you with Microsoft Edge (through [Playwright](https://playwright.dev/dotnet/)), checks the downloaded file, and keeps a history.
+**The solution:** this free Windows app automates Export Dump, the feature your hosting account already has. It signs in to Plesk with Microsoft Edge (through [Playwright](https://playwright.dev/dotnet/)), downloads a **real SQL Server backup (`.bak`)** of each database, checks the file, and keeps a history. It works on a schedule, for as many servers and databases as you like.
 
 > This is an independent project. It is not affiliated with or endorsed by Plesk, Microsoft or Google.
 > Use it only with hosting accounts you are allowed to manage.
