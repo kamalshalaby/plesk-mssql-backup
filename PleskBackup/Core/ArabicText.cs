@@ -331,6 +331,8 @@ static class ArabicText
         ["Could not tick \"Automatically download\" on the Plesk page"] = "تعذر تعليم «Automatically download» في صفحة Plesk",
 
         // ---- certificates and encryption ----
+        ["The download stopped: nothing arrived for {0:0.#} minutes"] = "التحميل وقف: مفيش بيانات وصلت من {0:0.#} دقيقة",
+        ["The download was interrupted ({0}). Check the internet connection and the disk space. Free space: {1}"] = "التحميل انقطع ({0}). راجع الإنترنت ومساحة القرص. المساحة الفاضية: {1}",
         ["Could not set a fixed file name, so this dump stays in the hosting account next to the older ones"] = "تعذر تثبيت اسم الملف، فالـ dump ده هيفضل على الاستضافة جنب القديم",
         ["Plesk sent the previous dump again instead of a new one"] = "Plesk بعت الـ dump القديم تاني بدل واحد جديد",
         ["Clear log"] = "مسح اللوج",

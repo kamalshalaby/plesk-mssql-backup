@@ -15,6 +15,7 @@
 
 - Many Plesk servers and databases, with one sign-in per server
 - Every file is checked: it must contain a native SQL Server backup
+- An interrupted or partial download is never saved as a backup, and existing copies stay when a new backup fails
 - Plans: daily, weekly or monthly, at one or more times, even when the app is closed
 - Automatic retries. If only an upload failed, only the upload is repeated
 - Optional uploads to **Google Drive** and **FTP** (one shared FTP, or one per server)

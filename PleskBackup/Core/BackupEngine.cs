@@ -37,6 +37,7 @@ public class BackupEngine
         if (jobs.Count == 0) { _log(T("No databases to back up.")); return 0; }
 
         using var awake = new KeepAwake();
+        CleanIncomplete();
         _log(T("Starting the backup of {0} database(s)", jobs.Count));
 
         // dumps that already exist only need their missing uploads: no browser, no new dump
@@ -64,7 +65,8 @@ public class BackupEngine
             try
             {
                 pw = await Playwright.CreateAsync();
-                browser = await LaunchAsync(pw, server);
+                Directory.CreateDirectory(IncompleteFolder);
+                browser = await LaunchAsync(pw, server, ForceHeadless || !AppSettings.ShowBrowser, IncompleteFolder);
                 context = await browser.NewContextAsync(new() { AcceptDownloads = true });
                 page = await context.NewPageAsync();
                 page.SetDefaultTimeout(60_000);
@@ -113,7 +115,7 @@ public class BackupEngine
 
                 try
                 {
-                    var (path, size) = await DumpAsync(page, server, db);
+                    var (path, size) = await DumpAsync(page, server, db, ct);
                     // saved as "uploads missing" first: if the program dies here, only the uploads are repeated
                     Repo.FinishRun(runId, RunStatus.Success, path, size, null,
                         GoogleDrive.Enabled && db.UploadToDrive, FtpUploader.IsWanted(server));
@@ -144,6 +146,7 @@ public class BackupEngine
             // the work is already saved; a browser that died/was closed must not fail the whole run
             await CloseBrowserAsync(browser, "Browser");
             await DisposeDriverAsync(pw);
+            CleanIncomplete();
         }
 
         _log(T("Finished. Succeeded {0} / failed {1}", jobs.Count - failed, failed));
@@ -274,7 +277,7 @@ public class BackupEngine
 
     // ------------------------------------------------------------
 
-    static Task<IBrowser> LaunchAsync(IPlaywright pw, ServerInfo server, bool headless)
+    static Task<IBrowser> LaunchAsync(IPlaywright pw, ServerInfo server, bool headless, string downloads = null)
     {
         var url = new Uri(server.Url);
         var key = CertTrust.ApprovedKey(CertTrust.Plesk, url.IdnHost, url.Port);
@@ -282,6 +285,7 @@ public class BackupEngine
         {
             Channel = "msedge",   // uses Edge installed on Windows
             Headless = headless,
+            DownloadsPath = downloads,
             // Edge itself rejects every other certificate that is not valid
             Args = key == "" ? null : new[] { "--ignore-certificate-errors-spki-list=" + key }
         });
@@ -351,7 +355,7 @@ public class BackupEngine
             throw new Exception(T("Wrong user name or password"));
     }
 
-    async Task<(string path, long size)> DumpAsync(IPage page, ServerInfo server, DbInfo db)
+    async Task<(string path, long size)> DumpAsync(IPage page, ServerInfo server, DbInfo db, CancellationToken ct)
     {
         _log($"[{db.DbName}] " + T("Opening the dump page..."));
         await OpenAsync(page, db.DumpUrl);
@@ -368,17 +372,82 @@ public class BackupEngine
 
         _log($"[{db.DbName}] " + T("Exporting and downloading..."));
         var download = await page.RunAndWaitForDownloadAsync(() => export.ClickAsync(),
-            new() { Timeout = AppSettings.TimeoutMinutes * 60_000 });
+            new() { Timeout = AppSettings.TimeoutMinutes * 60_000 }).WaitAsync(ct);
+        var file = await WaitForFileAsync(download, ct);
+
+        Verify(file);
+        CheckIsNew(file, db);
 
         var folder = Path.Combine(AppSettings.OutputFolder, Safe(server.Name), Safe(db.DbName));
         Directory.CreateDirectory(folder);
         var target = Path.Combine(folder, datedName == null ? download.SuggestedFilename
             : Safe(datedName) + Path.GetExtension(download.SuggestedFilename));
-        await download.SaveAsAsync(target);
-
-        Verify(target);
-        CheckIsNew(target, db);
+        // an older backup is never overwritten
+        if (File.Exists(target))
+            target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(target)}_{DateTime.Now:yyyyMMdd_HHmmss}{Path.GetExtension(target)}");
+        File.Move(file, target);
         return (target, new FileInfo(target).Length);
+    }
+
+    /// Downloads arrive here first, on the same drive as the backups. Only a complete, checked file is moved out,
+    /// so a partial file never looks like a backup.
+    static string IncompleteFolder => Path.Combine(AppSettings.OutputFolder, ".incomplete");
+
+    /// What a stopped program or PC left behind. The caller holds RunLock, so nobody is using it.
+    static void CleanIncomplete()
+    {
+        try { if (Directory.Exists(IncompleteFolder)) Directory.Delete(IncompleteFolder, recursive: true); }
+        catch { /* next time */ }
+    }
+
+    /// A download that receives nothing for this long is given up. The total time is not limited.
+    public static TimeSpan StallTime = TimeSpan.FromMinutes(3);
+
+    static async Task<string> WaitForFileAsync(IDownload download, CancellationToken ct)
+    {
+        var done = download.PathAsync();
+        long last = -1;
+        var lastChange = DateTime.UtcNow;
+        while (await Task.WhenAny(done, Task.Delay(1000)) != done)
+        {
+            var size = IncompleteSize();
+            if (size != last) { last = size; lastChange = DateTime.UtcNow; }
+            bool stalled = DateTime.UtcNow - lastChange > StallTime;
+            if (!stalled && !ct.IsCancellationRequested) continue;
+
+            try { await download.CancelAsync().WaitAsync(TimeSpan.FromSeconds(10)); } catch { /* the browser is closed later anyway */ }
+            ct.ThrowIfCancellationRequested();
+            throw new TimeoutException(T("The download stopped: nothing arrived for {0:0.#} minutes", StallTime.TotalMinutes));
+        }
+        try { return await done; }
+        catch (PlaywrightException ex)
+        {
+            throw new Exception(T("The download was interrupted ({0}). Check the internet connection and the disk space. Free space: {1}", ex.Message, FreeSpace()));
+        }
+    }
+
+    static long IncompleteSize()
+    {
+        long total = 0;
+        try
+        {
+            foreach (var f in Directory.GetFiles(IncompleteFolder))
+                try
+                {
+                    // opened, because Windows does not update the listed size of a file that is being written
+                    using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    total += s.Length;
+                }
+                catch { /* just renamed or removed */ }
+        }
+        catch { }
+        return total;
+    }
+
+    static string FreeSpace()
+    {
+        try { return $"{new DriveInfo(Path.GetFullPath(AppSettings.OutputFolder)).AvailableFreeSpace / 1073741824.0:F1} GB"; }
+        catch { return "?"; } // network folder
     }
 
     /// Ticks "Automatically download" and returns the export button.
